@@ -26,8 +26,8 @@ const state = {
   settings: loadSettings(),
   currentPanel: 'films',
   panelState: {
-    movie: { statusFilter: 'all', tagFilter: null, sort: 'added_desc' },
-    tv: { statusFilter: 'all', tagFilter: null, sort: 'added_desc' },
+    movie: { statusFilter: 'all', tagFilter: null, sort: 'added_desc', favoriteOnly: false },
+    tv: { statusFilter: 'all', tagFilter: null, sort: 'added_desc', favoriteOnly: false },
   },
   lastSearchResults: [],
 };
@@ -89,6 +89,12 @@ function renderFilterBar(mediaType) {
     el.appendChild(chip);
   });
 
+  const favChip = document.createElement('div');
+  favChip.className = 'filter-chip' + (ps.favoriteOnly ? ' active' : '');
+  favChip.textContent = '★ FAVORITES';
+  favChip.addEventListener('click', () => { ps.favoriteOnly = !ps.favoriteOnly; renderLibraryPanel(mediaType); });
+  el.appendChild(favChip);
+
   const sortSel = document.createElement('select');
   sortSel.className = 'sort-select';
   SORT_OPTIONS.forEach(([val, label]) => {
@@ -122,6 +128,7 @@ function renderLibraryPanel(mediaType) {
   let items = state.library.filter(e => e.media_type === mediaType);
   if (ps.statusFilter !== 'all') items = items.filter(e => e.status === ps.statusFilter);
   if (ps.tagFilter) items = items.filter(e => (e.tags || []).some(t => t.name === ps.tagFilter));
+  if (ps.favoriteOnly) items = items.filter(e => e.is_favorite);
 
   items = [...items].sort((a, b) => {
     if (ps.sort === 'added_desc') return b.dateAdded - a.dateAdded;
@@ -153,6 +160,7 @@ function buildLibraryCard(e) {
       ${e.poster_path ? `<img src="${TMDB_IMG}${e.poster_path}" alt="${escapeHtml(e.title)}">` : `<div class="no-poster">${escapeHtml(e.title)}</div>`}
       ${e.rating ? `<div class="badge rating">${e.rating}/10</div>` : ''}
       ${e.status ? `<div class="badge status ${e.status}">${e.status.replace('_', ' ')}</div>` : ''}
+      ${e.is_favorite ? `<div class="badge star"><svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.27 5.82 21 7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></div>` : ''}
     </div>
     <div class="meta">
       <div class="title">${escapeHtml(e.title)}</div>
@@ -265,6 +273,7 @@ async function addToLibraryFromSearchResult(r) {
     watch_count: 0,
     tags: tagsFromDetails(details.genre_names, details.cast_names),
     notes: '',
+    is_favorite: false,
     dateAdded: Date.now(),
   };
   state.library.unshift(entry);
@@ -293,7 +302,12 @@ function renderEntrySheet(entry) {
 
   entryContent.innerHTML = `
     <div class="sheet-header">
-      ${entry.poster_path ? `<img src="${TMDB_IMG}${entry.poster_path}" alt="">` : `<div class="no-poster">no poster</div>`}
+      <div class="poster-wrap-sheet">
+        ${entry.poster_path ? `<img src="${TMDB_IMG}${entry.poster_path}" alt="">` : `<div class="no-poster">no poster</div>`}
+        <button class="star-btn ${entry.is_favorite ? 'active' : ''}" id="favorite-toggle" title="Favorite">
+          <svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.27 5.82 21 7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+        </button>
+      </div>
       <div>
         <h2>${escapeHtml(entry.title)}</h2>
         <div class="sub">${isTv ? 'TV Series' : 'Film'} · ${year}</div>
@@ -310,6 +324,7 @@ function renderEntrySheet(entry) {
           <button class="dial-clear" id="dial-clear">clear</button>
         </div>
       </div>
+      <input type="range" id="rating-slider" class="rating-slider" min="0" max="10" step="1" value="${entry.rating || 0}">
     </div>
 
     <div class="field-block">
@@ -364,21 +379,30 @@ function renderEntrySheet(entry) {
   let currentStatus = entry.status;
   let currentEpisodes = entry.episodes_watched || 0;
   let currentTags = [...(entry.tags || [])];
+  let currentFavorite = !!entry.is_favorite;
 
-  // rating dial
+  // favorite toggle
+  const favoriteBtn = document.getElementById('favorite-toggle');
+  favoriteBtn.addEventListener('click', () => {
+    currentFavorite = !currentFavorite;
+    favoriteBtn.classList.toggle('active', currentFavorite);
+  });
+
+  // rating: slider is the primary input (big, drag-friendly), dial is a synced visual readout
+  // that's also tappable for people who prefer it, both stay in sync through setRating.
   const dialSvg = document.getElementById('rating-dial');
-  mountDial(dialSvg, currentRating, (v) => {
+  const ratingSlider = document.getElementById('rating-slider');
+  const dialValueEl = document.getElementById('dial-value');
+
+  function setRating(v) {
     currentRating = v;
-    document.getElementById('dial-value').textContent = v || '—';
-  });
-  document.getElementById('dial-clear').addEventListener('click', () => {
-    currentRating = 0;
-    document.getElementById('dial-value').textContent = '—';
-    mountDial(dialSvg, 0, (v) => {
-      currentRating = v;
-      document.getElementById('dial-value').textContent = v || '—';
-    });
-  });
+    dialValueEl.textContent = v || '—';
+    ratingSlider.value = v;
+    mountDial(dialSvg, v, setRating);
+  }
+  mountDial(dialSvg, currentRating, setRating);
+  ratingSlider.addEventListener('input', () => setRating(parseInt(ratingSlider.value, 10)));
+  document.getElementById('dial-clear').addEventListener('click', () => setRating(0));
 
   // watch count
   const wcValueEl = document.getElementById('wc-value');
@@ -471,6 +495,7 @@ function renderEntrySheet(entry) {
     entry.status = currentStatus;
     entry.tags = currentTags;
     entry.notes = notes;
+    entry.is_favorite = currentFavorite;
     if (isTv) entry.episodes_watched = currentEpisodes;
     saveLibrary();
     closeEntrySheet();

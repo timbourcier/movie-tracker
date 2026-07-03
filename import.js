@@ -33,8 +33,6 @@ const SHOWS_FILE = path.join(DIR, 'TV_Time_-_TV_Shows.json');
 const PROGRESS_FILE = path.join(DIR, 'TV_Time_-_Progress.json');
 const OUT_FILE = path.join(DIR, 'logbook-import.json');
 
-const ADD_FAVORITE_TAG = true; // TV Time's is_favorite -> a "favorite" custom tag
-
 /* ---------- Mood lookup (kept in sync with the app's lib.js) ---------- */
 
 const GENRE_TO_MOOD = {
@@ -136,7 +134,7 @@ function parseShowRecord(progressShow, followCreatedAtMap) {
 /* ---------- Building a final Logbook entry from TMDB details ---------- */
 
 function buildEntry({ tmdbId, mediaType, details, status, watch_count, episodes_watched,
-                       fallback_total_episodes, dateAdded, extraTags = [], fallback }) {
+                       fallback_total_episodes, dateAdded, is_favorite = false, fallback }) {
   const genreNames = (details.genres || []).map(g => g.name);
   const castNames = ((details.credits && details.credits.cast) || []).slice(0, 3).map(c => c.name);
 
@@ -144,7 +142,6 @@ function buildEntry({ tmdbId, mediaType, details, status, watch_count, episodes_
   (genreNames.length ? genreNames : fallback.fallback_genres || []).forEach(g => tags.push(makeTag(g.toLowerCase(), 'genre')));
   castNames.forEach(name => tags.push(makeTag(name, 'actor')));
   moodsFromGenres(genreNames.length ? genreNames : (fallback.fallback_genres || [])).forEach(m => tags.push(makeTag(m, 'mood')));
-  extraTags.forEach(t => tags.push(t));
 
   const runtime_minutes = mediaType === 'movie'
     ? (details.runtime || fallback.fallback_runtime_minutes || null)
@@ -172,6 +169,7 @@ function buildEntry({ tmdbId, mediaType, details, status, watch_count, episodes_
     rating: null,
     watch_count: watch_count || 0,
     tags,
+    is_favorite: !!is_favorite,
     notes: '',
     dateAdded,
   };
@@ -252,7 +250,6 @@ async function main() {
       }
       await sleep(120);
       const details = await getDetails(match.id, 'tv');
-      const extraTags = (ADD_FAVORITE_TAG && parsed.is_favorite) ? [makeTag('favorite', 'custom')] : [];
       const entry = buildEntry({
         tmdbId: match.id,
         mediaType: 'tv',
@@ -262,7 +259,7 @@ async function main() {
         episodes_watched: parsed.episodes_watched,
         fallback_total_episodes: parsed.fallback_total_episodes,
         dateAdded: parsed.dateAdded,
-        extraTags,
+        is_favorite: parsed.is_favorite,
         fallback: parsed,
       });
       if (usedKeys.has(entry.key)) {
