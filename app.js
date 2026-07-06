@@ -181,9 +181,18 @@ const searchGrid = document.getElementById('search-grid');
 searchGoBtn.addEventListener('click', runSearch);
 searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
 
+let searchDebounceTimer = null;
+let searchRequestId = 0;
+searchInput.addEventListener('input', () => {
+  clearTimeout(searchDebounceTimer);
+  if (!searchInput.value.trim()) { searchGrid.innerHTML = ''; return; }
+  searchDebounceTimer = setTimeout(runSearch, 450);
+});
+
 async function runSearch() {
   const q = searchInput.value.trim();
   if (!q) return;
+  const myRequestId = ++searchRequestId;
   if (!state.settings.apiKey) {
     searchGrid.innerHTML = `<div class="empty-state"><div class="ring-accent"><div class="ring-accent-inner"></div></div><span class="big">No API key yet</span>Tap the gear icon on the Films tab and paste in your TMDB key first.</div>`;
     return;
@@ -191,9 +200,11 @@ async function runSearch() {
   searchGrid.innerHTML = `<div class="loading-line" style="grid-column:1/-1;">searching...</div>`;
   try {
     const results = await tmdbSearch(q, state.settings.apiKey);
+    if (myRequestId !== searchRequestId) return; // a newer search superseded this one
     state.lastSearchResults = results;
     renderSearchResults(results);
   } catch (err) {
+    if (myRequestId !== searchRequestId) return;
     searchGrid.innerHTML = `<div class="empty-state"><div class="ring-accent"><div class="ring-accent-inner"></div></div><span class="big">Search failed</span>Check that your API key is correct in settings.</div>`;
   }
 }
@@ -351,6 +362,7 @@ function renderEntrySheet(entry) {
       <div class="episode-row">
         <input type="number" id="episodes-input" min="0" value="${entry.episodes_watched || 0}">
         <span class="of-total">of ${entry.total_episodes || '?'}</span>
+        <button class="stepper-btn" id="episode-plus-one" title="Log one more episode">+1</button>
       </div>
       <div id="episode-nudge-slot"></div>
     </div>` : ''}
@@ -432,6 +444,7 @@ function renderEntrySheet(entry) {
   // episodes (tv only)
   if (isTv) {
     const episodesInput = document.getElementById('episodes-input');
+    const plusOneBtn = document.getElementById('episode-plus-one');
     const nudgeSlot = document.getElementById('episode-nudge-slot');
     function refreshNudge() {
       nudgeSlot.innerHTML = '';
@@ -448,13 +461,18 @@ function renderEntrySheet(entry) {
         nudgeSlot.appendChild(nudge);
       }
     }
-    episodesInput.addEventListener('input', () => {
-      currentEpisodes = Math.max(0, parseInt(episodesInput.value || '0', 10));
+    function applyEpisodeCount(n) {
+      currentEpisodes = Math.max(0, n);
+      episodesInput.value = currentEpisodes;
       if (currentEpisodes > 0 && (currentStatus === '' || currentStatus === 'watchlist')) {
         setStatus('in_progress');
       }
       refreshNudge();
+    }
+    episodesInput.addEventListener('input', () => {
+      applyEpisodeCount(parseInt(episodesInput.value || '0', 10));
     });
+    plusOneBtn.addEventListener('click', () => applyEpisodeCount(currentEpisodes + 1));
     refreshNudge();
   }
 
@@ -585,6 +603,49 @@ function computeStats() {
   return { filmsWatched, showsWatched, totalMinutes, watchlistCount, inProgressCount, avgRating, totalEntries: state.library.length };
 }
 
+// Top genres/actors and a monthly trend. Based on entries you've actually engaged with
+// (watched, or in-progress shows), not pure watchlist items you haven't started yet.
+function computeRichStats() {
+  const engaged = state.library.filter(e => e.status === 'watched' || e.status === 'in_progress');
+
+  const genreCounts = new Map();
+  const actorCounts = new Map();
+  engaged.forEach(e => {
+    (e.tags || []).forEach(t => {
+      if (t.type === 'genre') genreCounts.set(t.name, (genreCounts.get(t.name) || 0) + 1);
+      if (t.type === 'actor') actorCounts.set(t.name, (actorCounts.get(t.name) || 0) + 1);
+    });
+  });
+  const topGenres = [...genreCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const topActors = [...actorCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+
+  // Monthly trend, last 6 months. Uses dateAdded as a proxy for "when watched" -
+  // exact for imports (carries TV Time's real history), approximate for anything
+  // added and watched later in the app itself.
+  const now = new Date();
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push({ key: `${d.getFullYear()}-${d.getMonth()}`, label: d.toLocaleString('en-US', { month: 'short' }), minutes: 0 });
+  }
+  const monthIndex = new Map(months.map((m, idx) => [m.key, idx]));
+  function addMinutes(dateAdded, minutes) {
+    const d = new Date(dateAdded);
+    const key = `${d.getFullYear()}-${d.getMonth()}`;
+    if (monthIndex.has(key)) months[monthIndex.get(key)].minutes += minutes;
+  }
+  state.library.forEach(e => {
+    if (e.media_type === 'movie' && e.status === 'watched' && e.runtime_minutes) {
+      addMinutes(e.dateAdded, e.runtime_minutes * Math.max(e.watch_count || 0, 1));
+    }
+    if (e.media_type === 'tv' && e.episode_runtime_minutes && e.episodes_watched) {
+      addMinutes(e.dateAdded, e.episode_runtime_minutes * e.episodes_watched);
+    }
+  });
+
+  return { topGenres, topActors, months };
+}
+
 function renderStats() {
   const s = computeStats();
   const hours = formatHours(s.totalMinutes);
@@ -614,6 +675,47 @@ function renderStats() {
     <div class="stats-row-line"><span class="lbl">Currently watching</span><span class="val">${s.inProgressCount}</span></div>
     <div class="stats-row-line"><span class="lbl">Average rating</span><span class="val">${s.avgRating}</span></div>
     <div class="stats-row-line"><span class="lbl">Total logged</span><span class="val">${s.totalEntries}</span></div>
+  `;
+
+  const rich = computeRichStats();
+  const richEl = document.getElementById('stats-rich');
+
+  function rankListHtml(entries, type) {
+    if (!entries.length) return `<div class="rank-empty">Nothing yet, watch a few things and check back.</div>`;
+    const max = entries[0][1];
+    return entries.map(([name, count]) => `
+      <div class="rank-row">
+        <span class="rank-name type-${type}">${escapeHtml(name)}</span>
+        <div class="rank-bar-track"><div class="rank-bar-fill type-${type}" style="width:${Math.max((count / max) * 100, 8)}%"></div></div>
+        <span class="rank-count">${count}</span>
+      </div>
+    `).join('');
+  }
+
+  const maxMinutes = Math.max(...rich.months.map(m => m.minutes), 1);
+  const hasTrendData = rich.months.some(m => m.minutes > 0);
+  const trendHtml = !hasTrendData
+    ? `<div class="rank-empty">Nothing logged in the last 6 months yet.</div>`
+    : rich.months.map(m => `
+      <div class="trend-bar-col">
+        <div class="trend-bar" style="height:${Math.max((m.minutes / maxMinutes) * 100, 3)}%"></div>
+        <div class="trend-label">${m.label}</div>
+      </div>
+    `).join('');
+
+  richEl.innerHTML = `
+    <div class="stats-section">
+      <div class="stats-section-title">Top genres</div>
+      <div class="rank-list">${rankListHtml(rich.topGenres, 'genre')}</div>
+    </div>
+    <div class="stats-section">
+      <div class="stats-section-title">Top actors</div>
+      <div class="rank-list">${rankListHtml(rich.topActors, 'actor')}</div>
+    </div>
+    <div class="stats-section">
+      <div class="stats-section-title">Last 6 months</div>
+      <div class="trend-chart">${trendHtml}</div>
+    </div>
   `;
 }
 
@@ -673,6 +775,39 @@ document.getElementById('import-file').addEventListener('change', (e) => {
   reader.readAsText(file);
   e.target.value = '';
 });
+
+/* ---------- Swipe-to-dismiss for sheets ---------- */
+
+function setupSwipeToDismiss(sheetEl, closeFn) {
+  const handle = sheetEl.querySelector('.sheet-handle');
+  if (!handle) return;
+  let startY = 0, currentY = 0, dragging = false;
+
+  handle.addEventListener('touchstart', (e) => {
+    dragging = true;
+    startY = e.touches[0].clientY;
+    sheetEl.style.transition = 'none';
+  }, { passive: true });
+
+  handle.addEventListener('touchmove', (e) => {
+    if (!dragging) return;
+    currentY = e.touches[0].clientY;
+    const delta = Math.max(0, currentY - startY);
+    sheetEl.style.transform = `translateY(${delta}px)`;
+  }, { passive: true });
+
+  handle.addEventListener('touchend', () => {
+    if (!dragging) return;
+    dragging = false;
+    sheetEl.style.transition = '';
+    const delta = Math.max(0, currentY - startY);
+    sheetEl.style.transform = '';
+    if (delta > 100) closeFn();
+  });
+}
+
+setupSwipeToDismiss(document.getElementById('entry-sheet'), closeEntrySheet);
+setupSwipeToDismiss(document.getElementById('settings-sheet'), () => settingsOverlay.classList.remove('open'));
 
 /* ---------- Init ---------- */
 

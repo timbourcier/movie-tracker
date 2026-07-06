@@ -371,10 +371,12 @@ select.sort-select {
   width: 100%;
   max-width: 640px;
   max-height: 92vh;
-  border-radius: 16px 16px 0 0;
   overflow-y: auto;
   padding: 10px 20px calc(28px + var(--safe-bottom));
   position: relative;
+  border-radius: 16px 16px 0 0;
+  transition: transform 0.25s ease;
+  touch-action: pan-y;
 }
 
 .sheet-handle {
@@ -740,6 +742,59 @@ textarea.notes {
 }
 .stats-row-line .lbl { color: var(--text-secondary); }
 .stats-row-line .val { color: var(--text-primary); }
+
+.stats-section { margin-top: 30px; }
+.stats-section-title {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  margin-bottom: 14px;
+}
+
+.rank-list { display: flex; flex-direction: column; gap: 10px; }
+.rank-row { display: flex; align-items: center; gap: 10px; }
+.rank-name {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 12.5px;
+  width: 92px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rank-name.type-genre { color: var(--tag-genre-text); }
+.rank-name.type-actor { color: var(--tag-actor-text); }
+.rank-bar-track {
+  flex: 1;
+  height: 8px;
+  background: var(--surface);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.rank-bar-fill { height: 100%; border-radius: 4px; }
+.rank-bar-fill.type-genre { background: var(--tag-genre); }
+.rank-bar-fill.type-actor { background: var(--tag-actor); }
+.rank-count { font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); width: 20px; text-align: right; flex-shrink: 0; }
+.rank-empty { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-faint); }
+
+.trend-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 100px;
+  padding-top: 10px;
+}
+.trend-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+.trend-bar {
+  width: 60%;
+  min-height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, var(--ember-5), var(--ember-2));
+}
+.trend-label { font-family: var(--font-mono); font-size: 9px; color: var(--text-faint); margin-top: 8px; }
 
 /* ---------- Settings ---------- */
 .settings-field { margin-bottom: 20px; }
