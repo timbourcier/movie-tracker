@@ -1,4 +1,4 @@
-# Logbook
+# Movie Tracker 
 
 A personal, mobile-first film and TV tracker. Search movies and shows, rate them 1-10,
 tag them, track episode progress, and see your own watch stats, no account, no backend,
