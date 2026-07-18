@@ -537,7 +537,27 @@ select.sort-select {
 .star-btn.active { color: var(--ember-4); border-color: var(--ember-4); }
 .star-btn.active svg { fill: var(--ember-4); stroke: var(--ember-4); }
 
+.favorite-pill {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  letter-spacing: 0.03em;
+  background: var(--surface);
+  border: 0.5px solid var(--border);
+  color: var(--text-secondary);
+  padding: 11px 16px;
+  border-radius: 20px;
+  cursor: pointer;
+  min-height: 44px;
+}
+.favorite-pill svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; flex-shrink: 0; }
+.favorite-pill.active { background: rgba(232,138,92,0.1); border-color: var(--ember-4); color: var(--ember-4); }
+.favorite-pill.active svg { fill: var(--ember-4); stroke: var(--ember-4); }
+
 .card .badge.star { top: auto; bottom: 7px; left: 7px; color: var(--ember-4); padding: 4px; display: flex; align-items: center; justify-content: center; }
+.card .badge.rank { top: auto; bottom: 7px; right: 7px; color: var(--bg); background: var(--ember-4); border: none; font-weight: 500; }
 
 /* Watch count */
 .watchcount-row { display: flex; align-items: center; gap: 14px; }

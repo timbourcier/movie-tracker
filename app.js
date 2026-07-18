@@ -145,10 +145,18 @@ function renderLibraryPanel(mediaType) {
   }
 
   grid.innerHTML = '';
-  items.forEach(e => grid.appendChild(buildLibraryCard(e)));
+  let rank = 0;
+  items.forEach(e => {
+    let displayRank = null;
+    if (ps.sort === 'rating_desc' && e.rating) {
+      rank += 1;
+      displayRank = rank;
+    }
+    grid.appendChild(buildLibraryCard(e, displayRank));
+  });
 }
 
-function buildLibraryCard(e) {
+function buildLibraryCard(e, rank) {
   const year = formatYear(e.release_date);
   const card = document.createElement('div');
   card.className = 'card';
@@ -161,6 +169,7 @@ function buildLibraryCard(e) {
       ${e.rating ? `<div class="badge rating">${e.rating}/10</div>` : ''}
       ${e.status ? `<div class="badge status ${e.status}">${e.status.replace('_', ' ')}</div>` : ''}
       ${e.is_favorite ? `<div class="badge star"><svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.27 5.82 21 7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></div>` : ''}
+      ${rank ? `<div class="badge rank">#${rank}</div>` : ''}
     </div>
     <div class="meta">
       <div class="title">${escapeHtml(e.title)}</div>
@@ -348,6 +357,14 @@ function renderEntrySheet(entry) {
     </div>
 
     <div class="field-block">
+      <label class="field-label">Favorite</label>
+      <button class="favorite-pill ${entry.is_favorite ? 'active' : ''}" id="favorite-toggle-labeled">
+        <svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.27 5.82 21 7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+        <span id="favorite-toggle-label">${entry.is_favorite ? 'Favorited' : 'Add to favorites'}</span>
+      </button>
+    </div>
+
+    <div class="field-block">
       <label class="field-label">Status</label>
       <div class="status-row" id="status-row">
         ${STATUS_OPTIONS[entry.media_type].filter(([v]) => v !== 'all').map(([val, label]) =>
@@ -393,12 +410,18 @@ function renderEntrySheet(entry) {
   let currentTags = [...(entry.tags || [])];
   let currentFavorite = !!entry.is_favorite;
 
-  // favorite toggle
+  // favorite toggle - two controls (poster corner star + labeled pill), kept in sync
   const favoriteBtn = document.getElementById('favorite-toggle');
-  favoriteBtn.addEventListener('click', () => {
-    currentFavorite = !currentFavorite;
-    favoriteBtn.classList.toggle('active', currentFavorite);
-  });
+  const favoriteLabeledBtn = document.getElementById('favorite-toggle-labeled');
+  const favoriteLabelEl = document.getElementById('favorite-toggle-label');
+  function setFavorite(v) {
+    currentFavorite = v;
+    favoriteBtn.classList.toggle('active', v);
+    favoriteLabeledBtn.classList.toggle('active', v);
+    favoriteLabelEl.textContent = v ? 'Favorited' : 'Add to favorites';
+  }
+  favoriteBtn.addEventListener('click', () => setFavorite(!currentFavorite));
+  favoriteLabeledBtn.addEventListener('click', () => setFavorite(!currentFavorite));
 
   // rating: slider is the primary input (big, drag-friendly), dial is a synced visual readout
   // that's also tappable for people who prefer it, both stay in sync through setRating.

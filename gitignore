@@ -1,0 +1,8 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# Your personal TV Time exports and generated import file - these contain your
+# actual watch history, no reason for them to live in a repo, especially a public one.
+scripts/TV_Time_-_*.json
+scripts/logbook-import.json
